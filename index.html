@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LicenseSlip – Illustration license certificates</title>
+<meta name="description" content="Create a clear, one-page usage license certificate (PDF) for your illustration commissions. Runs in your browser.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#f5f5f8;color:#1f2430}
+main{max-width:760px;margin:auto;padding:20px 16px 60px}
+h1{margin:0;color:#3b3f8f}
+section{background:#fff;border:1px solid #d9dce3;border-radius:10px;padding:16px;margin-top:14px}
+h2{font-size:16px;margin:0 0 8px}
+label{display:block;font-size:13px;font-weight:600;margin-top:8px}
+input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid #c5c9d3;border-radius:6px;font-weight:400}
+input[type=checkbox]{width:auto}
+textarea{min-height:110px;resize:vertical}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 14px}
+button,.btn{font:inherit;font-weight:600;background:#3b3f8f;color:#fff;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;text-decoration:none;display:inline-block}
+button:disabled{opacity:.5;cursor:default}
+.notice{background:#fff6dc;border:1px solid #e6cf86;border-radius:8px;padding:10px 12px;margin-top:12px;font-size:14px}
+.msg{font-size:14px;margin-top:8px;color:#9b2c2c}
+.ok{color:#1e6b45}
+</style>
+</head>
+<body>
+<main>
+<h1>LicenseSlip</h1>
+<p>Tell your client, in plain English, what they can and can't do with your art. Everything stays in your browser.</p>
+<div class="notice"><b>Template only, not legal advice.</b> Laws vary by country. Consult a qualified lawyer for your situation.</div>
+
+<form id="f">
+<section><h2>Artist and client</h2><div class="grid">
+<label>Artist name *<input id="artist" required></label>
+<label>Artist email<input id="artistEmail" type="email"></label>
+<label>Client name *<input id="client" required></label>
+<label>Client email<input id="clientEmail" type="email"></label>
+</div></section>
+
+<section><h2>Artwork and invoice</h2><div class="grid">
+<label>Artwork title *<input id="title" required></label>
+<label>Invoice number<input id="invoice" placeholder="INV-0042"></label>
+<label>Certificate number<input id="cert"></label>
+<label>Issue / start date *<input id="start" type="date" required></label>
+</div>
+<label>Description of the artwork<input id="desc" placeholder="One full-color digital illustration, PNG and PDF"></label>
+</section>
+
+<section><h2>License</h2>
+<label>License type<select id="type"></select></label>
+<label>Permitted use (scope) *<textarea id="scope" required style="min-height:60px"></textarea></label>
+<div class="grid">
+<label>Duration in months (empty = no end date)<input id="months" type="number" min="1" max="1200"></label>
+<label>Territory<input id="territory"></label>
+</div>
+<label>Credit requirement<input id="credit"></label>
+<div class="grid">
+<label>Client CAN (one per line)<textarea id="can"></textarea></label>
+<label>Client CANNOT (one per line)<textarea id="cannot"></textarea></label>
+</div>
+<label>Terms (one per line)<textarea id="terms" style="min-height:150px"></textarea></label>
+</section>
+</form>
+
+<section>
+<button id="make">Download PDF</button>
+<div id="status" class="msg" role="status"></div>
+</section>
+
+<section><h2>Pro – remove the watermark (USD 9, one-time)</h2>
+<div id="proBox">
+<a class="btn" id="buy" target="_blank" rel="noopener">Buy Pro</a>
+<label>License key<input id="key" placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"></label>
+<p><button type="button" id="activate">Activate</button></p>
+<small>One key works for 3 activations: you and two friends, one browser each. Activating on a new browser, or again after clearing data, uses one.</small>
+</div>
+<div id="proMsg" class="msg" role="status"></div>
+</section>
+</main>
+
+<script>
+// ===== CONFIG: fill these two after creating the Gumroad product =====
+const PRODUCT_ID = 'j7euyDL4YPgjBfmbCkVjqg==';   // Gumroad product_id (shown in the License key block)
+const BUY_URL = '';      // e.g. https://yourname.gumroad.com/l/licenseslip
+const MAX_USES = 3;
+// =====================================================================
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){try{return localStorage.getItem(k)}catch(e){return null}},
+  set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
+  del(k){try{localStorage.removeItem(k)}catch(e){}}
+};
+
+const BASE_TERMS = [
+  'The artist keeps the copyright. This certificate grants permission to use the artwork; it does not transfer ownership.',
+  'The license takes effect once the related invoice is paid in full.',
+  'Any use not listed above requires written permission from the artist and may carry an additional fee.',
+  'When the license ends, the client stops making new copies and new uses.',
+  'The artist may show the artwork in their portfolio.'
+];
+const LICENSES = {
+  personal: {name:'Personal Use (non-exclusive)', scope:'Private, non-commercial use by the client', months:'', territory:'Worldwide', credit:'Credit the artist when sharing online',
+    can:['Print it for your own home or as a personal gift','Use it as your personal avatar or wallpaper','Share it on personal social media with credit'],
+    cannot:['Use it to promote or sell anything','Put it on products for sale','Resell, sublicense or give away the file for others to use','Use it to train AI models']},
+  limited: {name:'Limited Commercial (non-exclusive)', scope:'One product or campaign, plus the client\'s own website and social media. Up to 5,000 printed copies.', months:'24', territory:'United States and Canada (online content may be viewed anywhere)', credit:'Credit the artist on the website; not required on packaging',
+    can:['Use it on the one product or campaign described above','Show it on your website and social media','Resize or crop it to fit those uses'],
+    cannot:['Put it on other products or merchandise','Resell, sublicense or give away the file','Redraw or recolor it, or use it in a logo or trademark','Use it to train AI models']},
+  broad: {name:'Broad Commercial (non-exclusive)', scope:'Marketing, packaging, merchandise and advertising for the client\'s own brand', months:'60', territory:'Worldwide', credit:'Credit the artist where reasonably possible',
+    can:['Use it across your own marketing and advertising','Put it on your own packaging and merchandise','Resize, crop and add text to it'],
+    cannot:['Resell or sublicense the artwork by itself','Use it in a logo or trademark','Redraw or alter the illustration itself','Use it to train AI models']},
+  exclusive: {name:'Exclusive License', scope:'Exclusive commercial use by the client in all media', months:'', territory:'Worldwide', credit:'Credit the artist where reasonably possible',
+    can:['Use it commercially in any media','Be the only one licensed to use it','Resize, crop and adapt it to your needs'],
+    cannot:['Claim you created it','Claim ownership of the copyright','Sublicense or transfer the license without written permission','Use it to train AI models'],
+    extra:'While this license is active, the artist will not license this artwork to anyone else.'}
+};
+
+// ---------- form ----------
+const pad = n => String(n).padStart(2,'0');
+const today = new Date();                       // local time on purpose
+$('start').value = `${today.getFullYear()}-${pad(today.getMonth()+1)}-${pad(today.getDate())}`;
+$('cert').value = `LS-${today.getFullYear()}-001`;
+for (const [k,v] of Object.entries(LICENSES)) $('type').add(new Option(v.name,k));
+function applyLicense(){
+  const l = LICENSES[$('type').value];
+  for (const k of ['scope','months','territory','credit']) $(k).value = l[k];
+  $('can').value = l.can.join('\n');
+  $('cannot').value = l.cannot.join('\n');
+  $('terms').value = [...BASE_TERMS, ...(l.extra?[l.extra]:[])].join('\n');
+}
+$('type').value = 'limited';
+$('type').onchange = applyLicense;
+applyLicense();
+for (const k of ['artist','artistEmail']) {
+  $(k).value = store.get('ls_'+k) || '';
+  $(k).oninput = () => store.set('ls_'+k, $(k).value);
+}
+
+// ---------- dates (local) ----------
+function parseDate(s){const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)}
+function endDate(start,months){
+  // same day N months later (clamped to month length), minus one day
+  const t = new Date(start.getFullYear(), start.getMonth()+months, 1);
+  const last = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
+  t.setDate(Math.min(start.getDate(), last));
+  if (start.getDate() <= last) t.setDate(t.getDate()-1);
+  return t;
+}
+const fmt = d => d.toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
+
+// ---------- PDF ----------
+const clean = s => s.replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/[\u2013\u2014]/g,'-').trim();
+const lines = id => clean($(id).value).split('\n').map(x=>x.trim()).filter(Boolean);
+const val = id => clean($(id).value);
+
+function buildPDF(pro){
+  const {jsPDF} = window.jspdf;
+  const doc = new jsPDF({unit:'pt',format:'letter'});
+  const M=54, W=504, BOTTOM=740;
+  let y=64;
+  const font=(size=10,style='normal',color=[31,36,48])=>{doc.setFont('helvetica',style);doc.setFontSize(size);doc.setTextColor(...color)};
+  const need=h=>{if(y+h>BOTTOM){doc.addPage();y=64}};
+  function text(str,{x=M,w=W,size=10,style='normal',color,gap=2}={}){
+    font(size,style,color);
+    for (const ln of doc.splitTextToSize(str,w)){need(size*1.35);font(size,style,color);doc.text(ln,x,y);y+=size*1.35}
+    y+=gap;
+  }
+  const head=str=>{need(48);y+=10;text(str,{size:11,style:'bold',color:[59,63,143],gap:3})};
+  const row=(label,value)=>{
+    font(10);const v=doc.splitTextToSize(value||'-',W-110);const h=v.length*13.5+4;
+    need(h);font(10,'bold');doc.text(label,M,y);font(10);
+    v.forEach((ln,i)=>doc.text(ln,M+110,y+i*13.5));
+    y+=h;doc.setDrawColor(217,220,227);doc.line(M,y-11,M+W,y-11);y+=3;
+  };
+
+  text('Illustration License Certificate',{size:21,style:'bold',gap:0});
+  text([val('cert')&&'Certificate '+val('cert'), val('invoice')&&'Invoice '+val('invoice'), 'Issued '+fmt(parseDate($('start').value))].filter(Boolean).join('  |  '),{size:8.5,color:[95,102,115],gap:8});
+
+  head('Parties');
+  row('Artist (Licensor)',[val('artist'),val('artistEmail')].filter(Boolean).join(', '));
+  row('Client (Licensee)',[val('client'),val('clientEmail')].filter(Boolean).join(', '));
+  head('Artwork');
+  text(`"${val('title')}"${val('desc')?': '+val('desc'):''}`);
+
+  head('License: '+LICENSES[$('type').value].name);
+  const s=parseDate($('start').value), n=parseInt($('months').value,10);
+  row('Permitted use',val('scope'));
+  row('Duration', n>0 ? `${n} month${n>1?'s':''}: ${fmt(s)} to ${fmt(endDate(s,n))}` : `No end date, starting ${fmt(s)}`);
+  row('Territory',val('territory'));
+  row('Credit',val('credit'));
+
+  head('In plain English');
+  {
+    // two columns, as in the sample; falls back to page breaks for very long lists
+    const cols=[['You CAN','can',[30,107,69],M],['You CANNOT','cannot',[155,44,44],M+260]];
+    font(10);
+    const data=cols.map(([,id])=>lines(id).map(t=>doc.splitTextToSize(t,232)));
+    const rows=data.map(c=>c.reduce((n,i)=>n+i.length,0));
+    need(Math.min(18+Math.max(...rows)*13,600));
+    const top=y, page=doc.getNumberOfPages();let end=y;
+    cols.forEach(([label,,color,x],c)=>{
+      doc.setPage(page);y=top;
+      font(10,'bold',color);doc.text(label,x,y);y+=14;
+      for(const item of data[c]){
+        need(item.length*13);font(10,'normal',color);doc.text('•',x+2,y);font(10);
+        for(const ln of item){doc.text(ln,x+12,y);y+=13}
+      }
+      end=Math.max(end,y);
+    });
+    y=end;
+  }
+
+  head('Terms');
+  lines('terms').forEach((t,i)=>text(`${i+1}. ${t}`));
+
+  need(84);y+=30;
+  doc.setDrawColor(31,36,48);doc.line(M,y,M+220,y);doc.line(M+284,y,M+W,y);y+=13;
+  font(8.5,'normal',[95,102,115]);
+  [[M,'Artist',val('artist')],[M+284,'Client',val('client')]].forEach(([x,r,name])=>{
+    doc.text(`${r} signature & date`,x,y);doc.text(doc.splitTextToSize(name,220),x,y+11)});
+  y+=30;
+  text('Template only, not legal advice. Laws vary by country. Consult a qualified lawyer for your situation.',{size:8.5,color:[95,102,115]});
+
+  if(!pro){
+    for(let p=1;p<=doc.getNumberOfPages();p++){
+      doc.setPage(p);doc.saveGraphicsState();doc.setGState(new doc.GState({opacity:.14}));
+      font(54,'bold',[90,90,110]);
+      doc.text('LicenseSlip FREE',150,590,{angle:50});
+      doc.restoreGraphicsState();
+      font(8,'normal',[95,102,115]);doc.text('Made with the free version of LicenseSlip',M,772);
+    }
+  }
+  return doc;
+}
+
+function say(el,msg,ok){$(el).textContent=msg;$(el).className='msg'+(ok?' ok':'')}
+$('make').onclick=()=>{
+  if(!$('f').reportValidity())return;
+  if(!window.jspdf)return say('status','The PDF library did not load. Check your connection and reload.');
+  // the built-in PDF fonts only cover Latin-1
+  const bad=[...$('f').querySelectorAll('input,textarea')].map(e=>clean(e.value)).join('').match(/[^\x00-\xFF•€]/gu);
+  if(bad)return say('status','These characters cannot be printed in the PDF, please replace them: '+[...new Set(bad)].join(' '));
+  const safe=val('client').replace(/[^\p{L}\p{N} _-]/gu,'').trim().replace(/\s+/g,'-')||'client';
+  buildPDF(isPro).save(`License-${safe}.pdf`);
+  say('status','PDF downloaded.',true);
+};
+
+// ---------- Pro ----------
+let isPro=false;
+function setPro(on){
+  isPro=on;$('proBox').hidden=on;
+  if(on)say('proMsg','Pro is active. Your PDFs have no watermark.',true);
+}
+async function verify(key,increment){
+  const r=await fetch('https://api.gumroad.com/v2/licenses/verify',{method:'POST',
+    body:new URLSearchParams({product_id:PRODUCT_ID,license_key:key,increment_uses_count:String(increment)})});
+  const d=await r.json();
+  if(!d.success)return {ok:false,msg:'That key is not valid for this product.'};
+  const p=d.purchase||{};
+  if(p.refunded||p.chargebacked||(p.disputed&&!p.dispute_won))return {ok:false,msg:'This purchase was refunded or disputed.'};
+  return {ok:true,uses:d.uses};
+}
+if(BUY_URL)$('buy').href=BUY_URL; else $('buy').hidden=true;
+$('activate').onclick=async()=>{
+  const key=$('key').value.trim();
+  if(!PRODUCT_ID)return say('proMsg','Pro is not available yet.');
+  if(!key)return say('proMsg','Paste your license key first.');
+  $('activate').disabled=true;say('proMsg','Checking...');
+  try{
+    // check first without counting, so rejected attempts don't add uses
+    let res=await verify(key,false);
+    if(res.ok&&res.uses>=MAX_USES)res={ok:false,msg:'This key reached its limit of 3 activations.'};
+    if(res.ok)res=await verify(key,true);
+    if(res.ok){store.set('ls_key',key);setPro(true)} else say('proMsg',res.msg);
+  }catch(e){say('proMsg','Could not reach Gumroad. Check your connection and try again.')}
+  $('activate').disabled=false;
+};
+const saved=store.get('ls_key');
+if(saved&&PRODUCT_ID){
+  setPro(true);  // keeps working offline; revoke only on a clear rejection
+  verify(saved,false).then(r=>{if(!r.ok){store.del('ls_key');setPro(false);say('proMsg',r.msg)}}).catch(()=>{});
+}
+</script>
+</body>
+</html>
